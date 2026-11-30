@@ -1,33 +1,90 @@
-version: "3.8"
+#version: "3.8"
 
 services:
 
   poller:
-    image: poller:latest
+    image: epsilonomicron/poller:latest
+    #environment:
+      #- HOST_NAME={{.Node.Hostname}}
     configs:
       - source: nas_config
         target: /app/config.json
     secrets:
       - nas_username
       - nas_password
+    network-mode: host
+    deploy:
+      mode: global
+      placement:
+        constraints:
+          - node.role == worker
+      endpoint_mode: dnsrr
+    tty: true
+    entrypoint: >
+      sh -c "
+      export HOST_IP=$$(getent hosts $$HOST_NAME | awk '{ print $$1 }');
+      echo 'Poller Host IP is:' $$HOST_IP;
+      exec python3 -u poller.py
+      "
 
   logger:
-    image: logger:latest
+    image: epsilonomicron/logger:latest
+    ports:
+      - target: 41000
+        published: 41000
+        protocol: tcp
+        mode: host
+      - target: 3306
+        published: 3306
+        protocol: tcp
+        mode: host
+    #environment:
+      #- HOST_NAME={{.Node.Hostname}}
     configs:
       - source: nas_config
         target: /app/config.json
     secrets:
       - nas_username
       - nas_password
+    networks:
+      - net-int-map-network
+    deploy:
+      mode: global
+      placement:
+        constraints:
+          - node.role == worker
+      endpoint_mode: dnsrr
+    tty: true
+    entrypoint: >
+      sh -c "
+      export HOST_IP=$$(getent hosts $$HOST_NAME | awk '{ print $$1 }');
+      echo 'Logger Host IP is:' $$HOST_IP;
+      exec python3 -u logger.py
+      "
 
   hmi_display:
-    image: hmi_display:latest
+    image: epsilonomicron/hmi_display:latest
+    ports:
+      - target: 3306
+        published: 3306
+        protocol: tcp
+        mode: host
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
     configs:
       - source: nas_config
         target: /app/config.json
     secrets:
       - nas_username
       - nas_password
+    networks:
+      - net-int-map-network
+    deploy:
+      mode: global
+      placement:
+        constraints:
+          - node.role == manager
+      endpoint_mode: dnsrr
     stdin_open: true
     tty: true
 
@@ -41,3 +98,8 @@ secrets:
 
   nas_password:
     external: true
+
+networks:
+  net-int-map-network:
+    driver: overlay
+    attachable: true
