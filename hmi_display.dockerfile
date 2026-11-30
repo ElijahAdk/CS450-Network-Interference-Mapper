@@ -1,5 +1,5 @@
 FROM python:3.12-slim
-RUN pip install --no-cache-dir mysql-connector-python
+RUN pip install --no-cache-dir mysql-connector-python docker
 WORKDIR /app
-COPY hmi_display.py .
+COPY services/display/hmi_display.py .
 CMD ["python3", "-u", "hmi_display.py"]
