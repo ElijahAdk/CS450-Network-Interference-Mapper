@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
 import json
 import mysql.connector
+import os
 import socket
 import sys
 import time
 from datetime import datetime, timezone
 
-HOST_NAME = "logger"  # the hostname of this Logger service's container
-HOST_PORT = 41000      # the port that the Logger service listens on
+#HOST_IP = os.getenv("HOST_IP")  # the IP of this Logger service's physical host
+HOST_IP = "127.0.0.1"
+# Because each Poller service is configured to share the physical host's network and each Logger service publishes a physical port on the host,
+# the Logger service can simply bind a listening socket to the 127.0.0.1 loopback address to accept incoming connections from the Poller service.
+#HOST_NAME = "logger"  # the hostname of this Logger service's container
+HOST_PORT = 41000  # the port that the Logger service listens on
 
 # INSERT query for inserting data values into this Logger service's database table.
 insert_query = """
-    INSERT INTO <table_name> (timestamp, link_quality, signal_level, magnet_x, magnet_y, magnet_z)
+    INSERT INTO `{}` (timestamp, link_quality, signal_level, magnet_x, magnet_y, magnet_z)
     VALUES (%s, %s, %s, %s, %s, %s)
 """
 
@@ -61,7 +66,7 @@ def main():
 
     # Create and bind a socket to use for communication with the Data Polling service.
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as data_socket:
-        data_socket.bind((HOST_NAME, HOST_PORT))
+        data_socket.bind(("0.0.0.0", HOST_PORT))
 
         # Listen for incoming connections.
         data_socket.listen()
@@ -70,6 +75,9 @@ def main():
         data_conn, data_addr = data_socket.accept()
         with data_conn:
             print(f"Connection accepted from {data_addr}.")
+
+            # This buffer will be used to store each transmission received from the Poller service.
+            buffer = ""
 
             # Continuously check if any new data has been received.
             while True:
@@ -80,25 +88,40 @@ def main():
                 if not data_bytes:
                     break
 
-                # Reconstruct the transmitted string from the received bytes.
-                data_string = data_bytes.decode('utf-8')
+                # Read the received bytes into a buffer.
+                buffer += data_bytes.decode("utf-8")
 
-                # Slice the string to extract each data point.
-                data_vals = data_string.split(" ")
-                print(f"Timestamp: {time.strftime('%X')}\nLink Quality: {data_vals[0]}/70\nSignal Level: {data_vals[1]} dBm\nMagnetometer: ({data_vals[2]} µT, {data_vals[3]} µT, {data_vals[4]} µT)")
+                # Continue looping if as long as there are new transmissions received from the Poller service.
+                while "\n" in buffer:
+                    # Split the buffer according to newline characters.
+                    data_string, buffer = buffer.split("\n", 1)
 
-                # Connect to the NAS database and create a cursor to interact with this Logger service's database table.
-                try:
-                    with (mysql.connector.connect(**DB_CONFIG) as nas_conn, nas_conn.cursor() as nas_cursor):
-                        print("Connected to NAS MariaDB.\nAttempting to insert received data...")
+                    # If the first transmission in the buffer is just whitespace, move on to the next transmission.
+                    if not data_string.strip():
+                        continue
+                    # Otherwise, extract the transmitted data.
+                    data_vals = data_string.split()
 
-                        # Execute the INSERT query to create a new record to store the received data.
-                        nas_cursor.execute(insert_query, (datetime.now(timezone.utc), int(data_vals[0]), int(data_vals[1]), float(data_vals[2]), float(data_vals[3]), float(data_vals[4])))
-                        nas_conn.commit()
-                        print("Data inserted successfully.\nDisconnecting from NAS MariaDB.")
-                        # We can disconnect from the NAS between queries to conserve the NAS's resources, especially since these queries are performed relatively infrequently (i.e. one query every 5+ seconds).
-                # If an error occurred regarding the NAS, report the error.
-                except mysql.connector.Error as err:
-                    print(f"[ERROR] Database error: {err}")
+                    # If the transmission does not contain the correct number of data values, then move on to the next transmission.
+                    if len(data_vals) != 5:
+                        print(f"Invalid data received: {data_string}")
+                        continue
+
+                    print(f"Timestamp: {time.strftime('%X')}\nLink Quality: {data_vals[0]}/70\nSignal Level: {data_vals[1]} dBm\nMagnetometer: ({data_vals[2]} µT, {data_vals[3]} µT, {data_vals[4]} µT)")
+
+                    # Connect to the NAS database and create a cursor to interact with this Logger service's database table.
+                    try:
+                        with (mysql.connector.connect(**DB_CONFIG) as nas_conn, nas_conn.cursor() as nas_cursor):
+                            print("Connected to NAS MariaDB.\nAttempting to insert received data...")
+
+                            # Execute the INSERT query to create a new record to store the received data.
+                            print(HOST_IP.replace(".", "_"))
+                            nas_cursor.execute(insert_query.format("project_data_table_" + HOST_IP.replace(".", "_")), (datetime.now(timezone.utc), int(data_vals[0]) if data_vals[0] != None else None, int(data_vals[1]), float(data_vals[2]), float(data_vals[3]), float(data_vals[4])))
+                            nas_conn.commit()
+                            print("Data inserted successfully.\nDisconnecting from NAS MariaDB.")
+                            # We can disconnect from the NAS between queries to conserve the NAS's resources, especially since these queries are performed relatively infrequently (i.e. one query every 5+ seconds).
+                    # If an error occurred regarding the NAS, report the error.
+                    except mysql.connector.Error as err:
+                        print(f"[ERROR] Database error: {err}")
 if __name__ == "__main__":
     main()
