@@ -1,21 +1,52 @@
-import os
-import sys
+import docker
+import ipaddress
 import json
-import time
 import mysql.connector
+import sys
+import time
 from mysql.connector import Error
 
 poll_interval = 5.0
 
-# Define the tables to query from the NAS.
-sensor_tables = [
-    "sense_hat_1",
-    "sense_hat_2",
-    "sense_hat_3"
-]
-
 # Set how many of the newest records for each table to display.
 records_to_display = 3
+
+# Get the IP addresses of each Sense HAT Pi.
+def get_sense_hat_ips() -> list[str]:
+    try:
+        client = docker.from_env()
+        worker_ips = []
+
+        # Retrieve all nodes in the Docker Swarm.
+        nodes = client.nodes.list()
+
+        # Check each node in the cluster.
+        for node in nodes:
+            # Retrieve the node's attributes.
+            node_info = node.attrs
+
+            # Only include active worker nodes that are ready.
+            if ((node_info["Spec"]["Role"] == "worker") and (node_info["Spec"]["Availability"] == "active") and (node_info["Status"]["State"] == "ready")):
+                # Retrieve the worker's advertised physical IP address.
+                ip = node_info["Status"]["Addr"]
+
+                # Validate the IP address.
+                ipaddress.IPv4Address(ip)
+
+                # Add the IP address to the list.
+                worker_ips.append(ip)
+
+        client.close()
+        return worker_ips
+    except Exception as error:
+        print(f"Unable to retrieve Docker Swarm worker IPs: {error}")
+        return []
+
+# Generate the database table names using the physical worker IP addresses.
+sensor_tables = [
+    "project_data_table_" + ip.replace(".", "_")
+    for ip in get_sense_hat_ips()
+]
 
 # Retrieve the NAS MariaDB connection configuration information from the Docker config file and the Docker secrets. We use a Docker config file and Docker secrets to avoid hard-coding the IP address of the NAS, the name of our assigned database, and the log-in credentials needed to access the database (i.e. username and password).
 def get_database_config():
@@ -147,6 +178,7 @@ def main():
 
     try:
         while True:
+            connection = None
 
             # Connect to NAS, poll data from tables, then display results.
             try:
@@ -161,7 +193,7 @@ def main():
 
             # Make sure that connection done gets closed.
             finally:
-                if connection and connection.is_connected():
+                if connection is not None and connection.is_connected():
                     connection.close()
 
             # Wait for poll_interval seconds before running again.
