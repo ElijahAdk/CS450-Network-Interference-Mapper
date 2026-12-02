@@ -87,7 +87,7 @@ def main():
             while True:
                 try:
                     # Accept an incoming connection.
-                    print(f"Waiting for an incoming connection on Port {HOST_PORT}...", flush=True)
+                    print(f"Waiting for an incoming connection...", flush=True)
                     data_conn, data_addr = data_socket.accept()
 
                     with data_conn:
