@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 import json
 import mysql.connector
-import os
+#import os
 import socket
 import sys
 import time
+import traceback
 from datetime import datetime, timezone
 
 #HOST_IP = os.getenv("HOST_IP")  # the IP of this Logger service's physical host
-HOST_IP = "127.0.0.1"
+HOST_IP = "0.0.0.0"
 # Because each Poller service is configured to share the physical host's network and each Logger service publishes a physical port on the host,
 # the Logger service can simply bind a listening socket to the 127.0.0.1 loopback address to accept incoming connections from the Poller service.
 #HOST_NAME = "logger"  # the hostname of this Logger service's container
@@ -61,67 +62,86 @@ def get_database_config():
     }
 
 def main():
-    # Get the configuration information needed to access the NAS.
-    DB_CONFIG = get_database_config()
+    print("Logger starting...")
 
-    # Create and bind a socket to use for communication with the Data Polling service.
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as data_socket:
-        data_socket.bind(("0.0.0.0", HOST_PORT))
+    try:
+        # Get the configuration information needed to access the NAS.
+        DB_CONFIG = get_database_config()
 
-        # Listen for incoming connections.
-        data_socket.listen()
+        # Create and bind a socket to use for communication with the Data Polling service.
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as data_socket:
+            data_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            data_socket.bind((HOST_IP, HOST_PORT))
 
-        # Accept an incoming connection.
-        data_conn, data_addr = data_socket.accept()
-        with data_conn:
-            print(f"Connection accepted from {data_addr}.")
+            while(True):
+                try:
+                    # Listen for incoming connections.
+                    data_socket.listen()
 
-            # This buffer will be used to store each transmission received from the Poller service.
-            buffer = ""
+                    # Accept an incoming connection.
+                    data_conn, data_addr = data_socket.accept()
+                    with data_conn:
+                        print(f"Connection accepted from {data_addr}.")
 
-            # Continuously check if any new data has been received.
-            while True:
-                # Read any available bytes from the socket's buffer.
-                data_bytes = data_conn.recv(4096)
+                        # This buffer will be used to store each transmission received from the Poller service.
+                        buffer = ""
 
-                # Check if the connection has been closed (which causes socket.recv() to return an empty bytes object).
-                if not data_bytes:
-                    break
+                        # Continuously check if any new data has been received.
+                        while True:
+                            # Read any available bytes from the socket's buffer.
+                            data_bytes = data_conn.recv(4096)
 
-                # Read the received bytes into a buffer.
-                buffer += data_bytes.decode("utf-8")
+                            # Check if the connection has been closed (which causes socket.recv() to return an empty bytes object).
+                            if not data_bytes:
+                                break
 
-                # Continue looping if as long as there are new transmissions received from the Poller service.
-                while "\n" in buffer:
-                    # Split the buffer according to newline characters.
-                    data_string, buffer = buffer.split("\n", 1)
+                            # Read the received bytes into a buffer.
+                            buffer += data_bytes.decode("utf-8")
 
-                    # If the first transmission in the buffer is just whitespace, move on to the next transmission.
-                    if not data_string.strip():
-                        continue
-                    # Otherwise, extract the transmitted data.
-                    data_vals = data_string.split()
+                            # Continue looping if as long as there are new transmissions received from the Poller service.
+                            while "\n" in buffer:
+                                # Split the buffer according to newline characters.
+                                data_string, buffer = buffer.split("\n", 1)
 
-                    # If the transmission does not contain the correct number of data values, then move on to the next transmission.
-                    if len(data_vals) != 5:
-                        print(f"Invalid data received: {data_string}")
-                        continue
+                                # If the first transmission in the buffer is just whitespace, move on to the next transmission.
+                                if not data_string.strip():
+                                    continue
+                                # Otherwise, extract the transmitted data.
+                                data_vals = data_string.split()
 
-                    print(f"Timestamp: {time.strftime('%X')}\nLink Quality: {data_vals[0]}/70\nSignal Level: {data_vals[1]} dBm\nMagnetometer: ({data_vals[2]} µT, {data_vals[3]} µT, {data_vals[4]} µT)")
+                                # If the transmission does not contain the correct number of data values, then move on to the next transmission.
+                                if len(data_vals) != 5:
+                                    print(f"Invalid data received: {data_string}")
+                                    continue
 
-                    # Connect to the NAS database and create a cursor to interact with this Logger service's database table.
-                    try:
-                        with (mysql.connector.connect(**DB_CONFIG) as nas_conn, nas_conn.cursor() as nas_cursor):
-                            print("Connected to NAS MariaDB.\nAttempting to insert received data...")
+                                print(f"Timestamp: {time.strftime('%X')}\nLink Quality: {data_vals[0]}/70\nSignal Level: {data_vals[1]} dBm\nMagnetometer: ({data_vals[2]} µT, {data_vals[3]} µT, {data_vals[4]} µT)")
 
-                            # Execute the INSERT query to create a new record to store the received data.
-                            print(HOST_IP.replace(".", "_"))
-                            nas_cursor.execute(insert_query.format("project_data_table_" + HOST_IP.replace(".", "_")), (datetime.now(timezone.utc), int(data_vals[0]) if data_vals[0] != None else None, int(data_vals[1]), float(data_vals[2]), float(data_vals[3]), float(data_vals[4])))
-                            nas_conn.commit()
-                            print("Data inserted successfully.\nDisconnecting from NAS MariaDB.")
-                            # We can disconnect from the NAS between queries to conserve the NAS's resources, especially since these queries are performed relatively infrequently (i.e. one query every 5+ seconds).
-                    # If an error occurred regarding the NAS, report the error.
-                    except mysql.connector.Error as err:
-                        print(f"[ERROR] Database error: {err}")
+                                # Connect to the NAS database and create a cursor to interact with this Logger service's database table.
+                                try:
+                                    with (mysql.connector.connect(**DB_CONFIG) as nas_conn, nas_conn.cursor() as nas_cursor):
+                                        print("Connected to NAS MariaDB.\nAttempting to insert received data...")
+
+                                        # Execute the INSERT query to create a new record to store the received data.
+                                        print(HOST_IP.replace(".", "_"))
+                                        if data_vals[0] is not None:
+                                            nas_cursor.execute(insert_query.format("project_data_table_" + HOST_IP.replace(".", "_")), (datetime.now(timezone.utc), int(data_vals[0]), int(data_vals[1]), float(data_vals[2]), float(data_vals[3]), float(data_vals[4])))
+                                        else:
+                                            nas_cursor.execute(insert_query.format("project_data_table_" + HOST_IP.replace(".", "_")), (datetime.now(timezone.utc), None, int(data_vals[1]), float(data_vals[2]), float(data_vals[3]), float(data_vals[4])))
+                                        nas_conn.commit()
+                                        print("Data inserted successfully.\nDisconnecting from NAS MariaDB.")
+                                        # We can disconnect from the NAS between queries to conserve the NAS's resources, especially since these queries are performed relatively infrequently (i.e. one query every 5+ seconds).
+                                # If an error occurred regarding the NAS, report the error.
+                                except mysql.connector.Error as err:
+                                    print(f"[ERROR] Database error: {err}")
+                except ConnectionError as err:
+                    print(f"{err}")
+                    continue
+    except KeyboardInterrupt:
+        print("Logger shutting down.")
+        exit(0)
+    except Exception as err:
+        print(f"[FATAL ERROR] {err}", flush=True)
+        traceback.print_exc()
+        sys.exit(1)
 if __name__ == "__main__":
     main()
