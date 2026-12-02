@@ -119,7 +119,6 @@ def main():
         except Exception as err:
             print(f"[FATAL ERROR] {err}", flush=True)
             traceback.print_exc()
-            #sys.exit(1)
-            continue
+            sys.exit(1)
 if __name__ == "__main__":
     main()
