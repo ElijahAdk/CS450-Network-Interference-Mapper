@@ -41,7 +41,7 @@ def get_sense_hat_ips() -> list[str]:
         client.close()
         return worker_ips
     except Exception as error:
-        print(f"Unable to retrieve Docker Swarm worker IPs: {error}")
+        print(f"Unable to retrieve Docker Swarm worker IPs: {error}", flush=True)
         return []
 
 # Generate the database table names using the physical worker IP addresses.
@@ -75,14 +75,14 @@ def get_database_config():
         config = json.load(f)
     # Check that the config file could be read successfully. If so, check that the stored information was successfully extracted.
     if not config:
-        print("Config file could not be read.")
+        print("Config file could not be read.", flush=True)
         sys.exit(1)
     else:
         if not config["nas_ip"]:
-            print("NAS IP address could not be retrieved from the config file.")
+            print("NAS IP address could not be retrieved from the config file.", flush=True)
             sys.exit(1)
         elif not config["database"]:
-            print("Database name could not be retrieved from the config file.")
+            print("Database name could not be retrieved from the config file.", flush=True)
             sys.exit(1)
 
     # Retrieve the database username and password from Docker secrets.
@@ -93,10 +93,10 @@ def get_database_config():
 
     # Check that the username and password were successfully retrieved from the Docker secrets.
     if not username:
-        print("Database username could not be found.")
+        print("Database username could not be found.", flush=True)
         sys.exit(1)
     elif not password:
-        print("Database password could not be found.")
+        print("Database password could not be found.", flush=True)
         sys.exit(1)
 
     # Return a dictionary object containing the retrieved information.
@@ -137,7 +137,7 @@ def request_sensor_data(connection):
             cursor.close()
 
         except Error as error:
-            print(f"Error querying {table}: {error}")
+            print(f"Error querying {table}: {error}", flush=True)
             results[table] = []
             
     return results
@@ -146,17 +146,17 @@ def request_sensor_data(connection):
 def display_table(results):
 
     # Clear terminal
-    print("\033[2J\033[H", end="")
+    print("\033[2J\033[H", end="", flush=True)
 
-    print("\nDATA MONITORING SYSTEM")
-    print(f"\nLast updated: {time.strftime('%Y-%m-%d %H:%M:%S')}")
-    print(f"\n" + "=" * 105)
+    print("\nDATA MONITORING SYSTEM", flush=True)
+    print(f"\nLast updated: {time.strftime('%Y-%m-%d %H:%M:%S')}", flush=True)
+    print(f"\n" + "=" * 105, flush=True)
 
     for table, records in results.items():
 
         # For each table.
-        print("\n")
-        print(f"Data from: {table}")
+        print("\n", flush=True)
+        print(f"Data from: {table}", flush=True)
 
         # Column headers
         print(
@@ -165,12 +165,13 @@ def display_table(results):
             f"{'Signal Level':<16}"
             f"{'Magnet X':<15}"
             f"{'Magnet Y':<15}"
-            f"{'Magnet Z':<15}"
+            f"{'Magnet Z':<15}",
+            flush=True
         )
-        print(f"-" * 105)
+        print(f"-" * 105, flush=True)
 
         if not records:
-            print("No records available.")
+            print("No records available.", flush=True)
             continue
 
         # For each entry in the table.
@@ -183,18 +184,19 @@ def display_table(results):
                 f"{str(record['signal_level']) + ' dBm':<16}" 
                 f"{str(record['magnet_x']) + ' uT':<15}" 
                 f"{str(record['magnet_y']) + ' uT':<15}"
-                f"{str(record['magnet_z']) + ' uT':<15}"
+                f"{str(record['magnet_z']) + ' uT':<15}",
+                flush=True
             )
-        print(f"\n" + "_" * 105)
+        print(f"\n" + "_" * 105, flush=True)
 
     # Then we wait for the cycle to start again.
-    print("\n" + "=" * 105)
-    print(f"\nRefreshing in {poll_interval} seconds...")
+    print("\n" + "=" * 105, flush=True)
+    print(f"\nRefreshing in {poll_interval} seconds...", flush=True)
 
 def main():
 
     # Indicates that hmi_display.py is running.
-    print("Starting Monitoring System...")
+    print("Starting Monitoring System...", flush=True)
 
     try:
         while True:
@@ -208,8 +210,8 @@ def main():
 
             # Uh oh, problem happened.
             except (Error, OSError, RuntimeError) as error:
-                print("\nUnable to communicate with NAS.")
-                print(f"Error: {error}")
+                print("\nUnable to communicate with NAS.", flush=True)
+                print(f"Error: {error}", flush=True)
 
             # Make sure that connection done gets closed.
             finally:
@@ -221,7 +223,7 @@ def main():
 
     # If User presses Ctrl + C, stop the process.
     except KeyboardInterrupt:
-        print("\n Shutting down Monitoring System...")
+        print("\n Shutting down Monitoring System...", flush=True)
 
 if __name__ == "__main__":
     main()
