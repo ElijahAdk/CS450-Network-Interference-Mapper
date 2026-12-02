@@ -6,13 +6,19 @@ services:
     image: epsilonomicron/poller:latest
     #environment:
       #- HOST_NAME={{.Node.Hostname}}
+    volumes:
+      - /dev/fb0:/dev/fb0
+      - /dev/i2c-1:/dev/i2c-1
+      - /dev/input:/dev/input
+      - /sys/class/input:/sys/class/input:ro
     configs:
       - source: nas_config
         target: /app/config.json
     secrets:
       - nas_username
       - nas_password
-    network-mode: host
+    networks:
+      - host
     deploy:
       mode: global
       placement:
@@ -20,12 +26,14 @@ services:
           - node.role == worker
       endpoint_mode: dnsrr
     tty: true
+    #entrypoint: >
+      #sh -c "
+      #export HOST_IP=$$(getent hosts $$HOST_NAME | awk '{ print $$1 }');
+      #echo 'Poller Host IP is:' $$HOST_IP;
+      #exec python3 -u poller.py
+      #"
     entrypoint: >
-      sh -c "
-      export HOST_IP=$$(getent hosts $$HOST_NAME | awk '{ print $$1 }');
-      echo 'Poller Host IP is:' $$HOST_IP;
-      exec python3 -u poller.py
-      "
+      sh -c "until nc -z 127.0.0.1 41000; do echo 'Waiting for Logger...'; sleep 2; done; exec python3 -u poller.py"
 
   logger:
     image: epsilonomicron/logger:latest
@@ -34,10 +42,10 @@ services:
         published: 41000
         protocol: tcp
         mode: host
-      - target: 3306
-        published: 3306
-        protocol: tcp
-        mode: host
+      #- target: 3306
+        #published: 3306
+        #protocol: tcp
+        #mode: host
     #environment:
       #- HOST_NAME={{.Node.Hostname}}
     configs:
@@ -55,12 +63,12 @@ services:
           - node.role == worker
       endpoint_mode: dnsrr
     tty: true
-    entrypoint: >
-      sh -c "
-      export HOST_IP=$$(getent hosts $$HOST_NAME | awk '{ print $$1 }');
-      echo 'Logger Host IP is:' $$HOST_IP;
-      exec python3 -u logger.py
-      "
+    #entrypoint: >
+      #sh -c "
+      #export HOST_IP=$$(getent hosts $$HOST_NAME | awk '{ print $$1 }');
+      #echo 'Logger Host IP is:' $$HOST_IP;
+      #exec python3 -u logger.py
+      #"
 
   hmi_display:
     image: epsilonomicron/hmi_display:latest
@@ -103,3 +111,7 @@ networks:
   net-int-map-network:
     driver: overlay
     attachable: true
+
+  host:
+    external: true
+    name: host
