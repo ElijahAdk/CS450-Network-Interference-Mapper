@@ -2,6 +2,8 @@ import docker
 import ipaddress
 import json
 import mysql.connector
+#import os
+#import socket
 import sys
 import time
 from mysql.connector import Error
@@ -44,9 +46,27 @@ def get_sense_hat_ips() -> list[str]:
 
 # Generate the database table names using the physical worker IP addresses.
 sensor_tables = [
-    "project_data_table_" + ip.replace(".", "_")
+    "project_data_" + ip.replace(".", "_")
     for ip in get_sense_hat_ips()
 ]
+
+"""def get_sense_hat_ips() -> list[str]:
+    hostname = f"tasks.network_interference_mapper_logger"
+    try:
+        # AF_INET filters for IPv4 addresses; SOCK_STREAM prevents duplicate entries per protocol
+        results = socket.getaddrinfo(hostname, None, socket.AF_INET, socket.SOCK_STREAM)
+
+        # Extract the unique IP addresses from the sockaddr tuple
+        return list({res[4][0] for res in results})
+    # If the Docker DNS lookup failed, we cannot access the appropriate database tables later on, so we should terminate early.
+    except socket.gaierror as e:
+        print(f"DNS lookup failed for {hostname}: {e}")
+        sys.exit(1)
+
+# Define the tables to query from the NAS.
+sensor_tables = []
+for ip in get_sense_hat_ips():
+    sensor_tables.append("project_data_table_" + ip.replace(".", "_"))"""
 
 # Retrieve the NAS MariaDB connection configuration information from the Docker config file and the Docker secrets. We use a Docker config file and Docker secrets to avoid hard-coding the IP address of the NAS, the name of our assigned database, and the log-in credentials needed to access the database (i.e. username and password).
 def get_database_config():
