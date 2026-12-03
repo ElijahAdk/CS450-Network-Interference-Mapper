@@ -31,7 +31,6 @@ def create_docker_secret(name, value):
             print(f"There was a problem creating a secret: {e.stderr}")
             sys.exit(1)
 
-
 def main():
     try:
         print("NAS Database Configuration")
