@@ -9,17 +9,9 @@ import traceback
 from datetime import datetime, timezone
 
 HOST_IP = os.getenv("HOST_IP")  # the IP of this Logger service's physical host
-#HOST_IP = "0.0.0.0"
-# Because each Poller service is configured to share the physical host's network and each Logger service publishes a physical port on the host,
-# the Logger service can simply bind a listening socket to the 127.0.0.1 loopback address to accept incoming connections from the Poller service.
-#HOST_NAME = "logger"  # the hostname of this Logger service's container
 HOST_PORT = 41000  # the port that the Logger service listens on
 
 # INSERT query for inserting data values into this Logger service's database table.
-#insert_query = """
-    #INSERT INTO `{}` (timestamp, link_quality, signal_level, magnet_x, magnet_y, magnet_z)
-    #VALUES (%s, %s, %s, %s, %s, %s)
-#"""
 insert_query = """
     INSERT INTO `{}` (timestamp, signal_level, magnet_x, magnet_y, magnet_z)
     VALUES (%s, %s, %s, %s, %s)
@@ -77,7 +69,6 @@ def main():
         # Create and bind a socket to use for communication with the Data Polling service.
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as data_socket:
             data_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            #data_socket.bind((HOST_IP, HOST_PORT))
             data_socket.bind(("0.0.0.0", HOST_PORT))
 
             # Listen for incoming connections.
@@ -87,7 +78,7 @@ def main():
             while True:
                 try:
                     # Accept an incoming connection.
-                    print(f"Waiting for an incoming connection...", flush=True)
+                    print(f"Waiting for an incoming connection on Port {HOST_PORT}...", flush=True)
                     data_conn, data_addr = data_socket.accept()
 
                     with data_conn:
@@ -125,7 +116,6 @@ def main():
                                 if len(data_vals) != 4:
                                     print(f"Invalid data received: {data_string}\nTransmission discarded.", flush=True)
                                     continue
-                                #print(f"Timestamp: {time.strftime('%X')}\nLink Quality: {data_vals[0]}/70\nSignal Level: {data_vals[1]} dBm\nMagnetometer: ({data_vals[2]} µT, {data_vals[3]} µT, {data_vals[4]} µT)")
                                 print(f"Timestamp: {time.strftime('%X')} | Signal Level: {data_vals[0]} dBm | Magnetometer: ({data_vals[1]} µT, {data_vals[2]} µT, {data_vals[3]} µT)", flush=True)
 
                                 # Connect to the NAS database and create a cursor to interact with this Logger service's database table.
@@ -135,11 +125,6 @@ def main():
                                         print("Connected to NAS MariaDB. Attempting to insert received data...", flush=True)
 
                                         # Execute the INSERT query to create a new record to store the received data.
-                                        #print(HOST_IP.replace(".", "_"))
-                                        #if data_vals[0] is not None:
-                                            #nas_cursor.execute(insert_query.format("project_data_" + HOST_IP.replace(".", "_")), (datetime.now(timezone.utc), int(data_vals[0]), int(data_vals[1]), float(data_vals[2]), float(data_vals[3]), float(data_vals[4])))
-                                        #else:
-                                            #nas_cursor.execute(insert_query.format("project_data_" + HOST_IP.replace(".", "_")), (datetime.now(timezone.utc), None, int(data_vals[1]), float(data_vals[2]), float(data_vals[3]), float(data_vals[4])))
                                         nas_cursor.execute(insert_query.format("project_data_" + HOST_IP.replace(".", "_")), (datetime.now(timezone.utc), int(data_vals[0]), float(data_vals[1]), float(data_vals[2]), float(data_vals[3])))
                                         nas_conn.commit()
                                         print("Data inserted successfully. Disconnecting from NAS MariaDB.", flush=True)
